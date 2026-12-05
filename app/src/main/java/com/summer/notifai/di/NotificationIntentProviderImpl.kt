@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.navigation.NavDeepLinkBuilder
 import com.summer.core.android.notification.Constants.REQUEST_CODE_SUMMARY_NOTIFICATION
 import com.summer.core.android.notification.NotificationIntentProvider
+import com.summer.notifai.android.receiver.CopyOtpReceiver
 import com.summer.core.ui.model.SmsImportanceType
 import com.summer.notifai.R
 import com.summer.notifai.ui.MainActivity
@@ -76,6 +77,17 @@ class NotificationIntentProviderImpl @Inject constructor(
             .setArguments(android.os.Bundle().apply { putLong("extractionId", extractionId) })
             .setComponentName(MainActivity::class.java)
             .createPendingIntent()
+
+    override fun provideCopyOtpPendingIntent(otp: String, requestCode: Int): PendingIntent {
+        val intent = Intent(context, CopyOtpReceiver::class.java)
+            .putExtra(CopyOtpReceiver.EXTRA_OTP, otp)
+        return PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
 
     companion object {
         private const val REQUEST_CODE_BANKING_NOTIFICATION = 10002
