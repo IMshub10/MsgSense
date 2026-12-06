@@ -27,6 +27,14 @@ class OtpCodeUtilTest {
     }
 
     @Test
+    fun `does not extract trailing digits from masked Aadhaar reference`() {
+        assertEquals(
+            "676623",
+            extract("676623 is OTP for Aadhaar (XX9126) (valid for 10 mins) at NIC. Lock biometrics using Aadhaar app/SMS Service/myaadhaar.uidai.gov.in -UIDAI", 20),
+        )
+    }
+
+    @Test
     fun `does not extract when classification is not OTP`() {
         assertNull(extract("Your OTP is 482913", 22))
     }

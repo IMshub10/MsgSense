@@ -5,11 +5,11 @@ import com.summer.core.data.local.entities.SmsEntity
 object OtpCodeUtil {
     private val otpClassificationIds = setOf(20, 21, 41)
     private val otpContextRegex = Regex(
-        "(?:otp|one[ -]time password|verification code|security code|authentication code)\\D{0,30}(\\d{4,8})",
+        "(?:otp|one[ -]time password|verification code|security code|authentication code)\\D{0,30}(?<![A-Za-z0-9])(\\d{4,8})(?![A-Za-z0-9])",
         RegexOption.IGNORE_CASE,
     )
     private val otpAfterCodeRegex = Regex(
-        "(\\d{4,8})\\D{0,30}(?:is\\s+the\\s+)?(?:otp|one[ -]time password|verification code|security code|authentication code)",
+        "(?<![A-Za-z0-9])(\\d{4,8})(?![A-Za-z0-9])\\D{0,30}(?:is\\s+the\\s+)?(?:otp|one[ -]time password|verification code|security code|authentication code)",
         RegexOption.IGNORE_CASE,
     )
 
