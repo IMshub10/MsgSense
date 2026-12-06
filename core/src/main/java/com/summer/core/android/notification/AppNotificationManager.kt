@@ -101,8 +101,15 @@ class AppNotificationManager @Inject constructor(
             )
             .setPriority(channelType.importance)
             .setAutoCancel(true)
-            .build()
-        notificationManager?.notify(sms.androidSmsId, notification)
+        OtpCodeUtil.extractFrom(sms)?.let { otp ->
+            notification.addAction(
+                0,
+                "Copy code '$otp'",
+                notificationIntentProvider.provideCopyOtpPendingIntent(otp, sms.androidSmsId)
+            )
+        }
+        val builtNotification = notification.build()
+        notificationManager?.notify(sms.androidSmsId, builtNotification)
     }
 
     fun canShowBankingNotifications(): Boolean {
@@ -182,4 +189,5 @@ class AppNotificationManager @Inject constructor(
 
         notificationManager?.notify(NOTIFICATION_ID_SUMMARY, notification)
     }
+
 }
