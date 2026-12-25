@@ -33,6 +33,9 @@
         android:theme="@style/Theme.NotifAI"
         tools:targetApi="36">
         <receiver
+            android:name=".android.receiver.CopyOtpReceiver"
+            android:exported="false" />
+        <receiver
             android:name="com.summer.notifai.android.receiver.DeliveredSmsReceiver"
             android:exported="true"
             tools:ignore="ExportedReceiver">

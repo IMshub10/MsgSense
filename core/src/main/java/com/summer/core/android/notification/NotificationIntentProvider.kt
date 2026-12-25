@@ -9,4 +9,5 @@ interface NotificationIntentProvider {
     fun provideSmsProcessingPendingIntent(): PendingIntent
     fun provideAppHomePendingIntent(): PendingIntent
     fun provideBankingTransactionPendingIntent(extractionId: Long): PendingIntent
+    fun provideCopyOtpPendingIntent(otp: String, requestCode: Int): PendingIntent
 }
