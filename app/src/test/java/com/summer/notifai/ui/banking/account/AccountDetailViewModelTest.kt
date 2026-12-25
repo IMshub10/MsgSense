@@ -4,8 +4,8 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
+import androidx.paging.PagingSource
 import androidx.room.Room
-import org.robolectric.RuntimeEnvironment
 import com.summer.core.data.local.db.SmsDatabase
 import com.summer.core.data.local.entities.NerMentionEntity
 import com.summer.core.data.local.entities.NerRunEntity
@@ -17,6 +17,7 @@ import com.summer.ner.banking.BankingRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -29,6 +30,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -70,6 +72,35 @@ class AccountDetailViewModelTest {
         awaitValue { model.allAccounts.value.any { it.id == secondAccount && it.name == "Merge target" } }
         repository.assignTransaction(first, secondAccount)
         assertEquals(secondAccount, repository.transactionById(first)!!.accountId)
+    }
+
+    @Test
+    fun pagesStayWithinAccountAndTotalsIncludeUnloadedOverrides() = runBlocking {
+        val sender = database.smsDao().insertSenderAddress(
+            SenderAddressEntity(senderAddress = "TESTBANK", originalSenderAddress = "TESTBANK", senderType = SenderType.BUSINESS)
+        )
+        // All fixtures share a timestamp. The run ID must break ties across page boundaries.
+        val ids = List(35) { insertTransaction(sender, "0011111111") }
+        val other = insertTransaction(sender, "0022222222")
+        repository.organizeAccounts()
+        val accountId = repository.transactionById(ids.first())!!.accountId!!
+        val targetId = repository.transactionById(other)!!.accountId!!
+        repository.saveOverride(ids.first(), "Shop", "12.34", "INR", "CREDIT", "Other", "UPI")
+
+        assertTrue(repository.observeAccount(accountId).first()!!.transactions.isEmpty())
+        val source = database.nerDao().accountTransactions(accountId)
+        val first = source.load(PagingSource.LoadParams.Refresh(null, 30, false)) as PagingSource.LoadResult.Page
+        assertEquals(ids.reversed().take(30), first.data.map { it.runId })
+        assertTrue(first.data.all { it.smsBody.isEmpty() })
+        val totals = repository.observeAccountTotals(accountId).first().single()
+        assertEquals("3400", totals.debit.toPlainString())
+        assertEquals("12.34", totals.credit.toPlainString())
+
+        val last = source.load(PagingSource.LoadParams.Append(first.nextKey!!, 30, false)) as PagingSource.LoadResult.Page
+        assertEquals(ids.reversed().drop(30), last.data.map { it.runId })
+        assertNull(last.nextKey)
+        repository.assignTransaction(ids.first(), targetId)
+        assertEquals(0, repository.observeAccountTotals(accountId).first().single().credit.signum())
     }
 
     private suspend fun awaitValue(condition: () -> Boolean) = withContext(Dispatchers.IO) {

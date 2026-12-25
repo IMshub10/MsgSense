@@ -1,22 +1,29 @@
 package com.summer.ner.banking
 
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.map
 import com.summer.core.data.local.dao.NerDao
-import com.summer.core.data.local.model.NerProcessingSummary
+import com.summer.core.data.local.entities.BankAccountBalanceObservationEntity
+import com.summer.core.data.local.entities.BankAccountEntity
 import com.summer.core.data.local.entities.BankingTransactionOverrideEntity
-import com.summer.core.data.model.BankingTransaction
+import com.summer.core.data.local.model.NerProcessingSummary
 import com.summer.core.data.model.BankAccount
 import com.summer.core.data.model.BankingOverview
+import com.summer.core.data.model.BankingTransaction
 import com.summer.core.data.model.CategoryTotal
 import com.summer.core.data.model.CurrencyTotals
 import com.summer.core.data.model.MonthlyCashFlow
 import java.math.BigDecimal
 import java.util.Calendar
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 
 @Singleton
 class BankingRepository @Inject constructor(
@@ -36,35 +43,74 @@ class BankingRepository @Inject constructor(
 
     fun observeAccounts(): Flow<List<BankAccount>> = combine(
         dao.observeBankAccounts(),
-        dao.observeAccountLinks(),
         dao.observeBalanceObservations(),
         observeTransactions(),
-    ) { accounts, links, balances, transactions ->
-        val accountByExtraction = links.associate { it.extractionId to it.accountId }
+    ) { accounts, balances, transactions ->
+        val byAccount = transactions.groupBy { it.accountId }
         accounts.mapNotNull { account ->
-            val accountTransactions = transactions.filter {
-                accountByExtraction[it.extractionId] == account.id
-            }
-            if (accountTransactions.isEmpty()) return@mapNotNull null
-            val balance = balances.firstOrNull { it.accountId == account.id }
-            BankAccount(
-                id = account.id,
-                canonicalBank = account.canonicalBank,
-                instrumentType = account.instrumentType,
-                name = account.customName ?: account.generatedName,
-                maskedIdentifier = account.maskedIdentifier,
-                logoKey = account.logoKey,
-                isHidden = account.isHidden,
-                lastReportedBalance = balance?.balance,
-                balanceCurrency = balance?.currency,
-                balanceObservedAt = balance?.observedAt,
-                transactions = accountTransactions,
-            )
+            val history = byAccount[account.id] ?: return@mapNotNull null
+            account.toAccount(balances.firstOrNull { it.accountId == account.id }, history)
         }
-    }
+    }.flowOn(Dispatchers.Default)
 
-    fun observeAccount(accountId: Long): Flow<BankAccount?> =
-        observeAccounts().map { accounts -> accounts.firstOrNull { it.id == accountId } }
+    private fun BankAccountEntity.toAccount(
+        balance: BankAccountBalanceObservationEntity? = null,
+        transactions: List<BankingTransaction> = emptyList(),
+    ) = BankAccount(
+        id = id,
+        canonicalBank = canonicalBank,
+        instrumentType = instrumentType,
+        name = customName ?: generatedName,
+        maskedIdentifier = maskedIdentifier,
+        logoKey = logoKey,
+        isHidden = isHidden,
+        lastReportedBalance = balance?.balance,
+        balanceCurrency = balance?.currency,
+        balanceObservedAt = balance?.observedAt,
+        transactions = transactions,
+    )
+
+    fun observeAccountChoices(): Flow<List<BankAccount>> =
+        dao.observeAccountChoices().map { accounts -> accounts.map { it.toAccount() } }
+
+    fun observeAccount(accountId: Long): Flow<BankAccount?> = combine(
+        dao.observeBankAccount(accountId),
+        dao.observeLatestBalance(accountId),
+    ) { account, balance -> account?.toAccount(balance) }
+
+    fun accountTransactions(accountId: Long) = Pager(
+        PagingConfig(
+            pageSize = 30,
+            initialLoadSize = 30,
+            prefetchDistance = 8,
+            enablePlaceholders = false,
+            maxSize = 120,
+        ),
+    ) { dao.accountTransactions(accountId) }.flow.map { page -> page.map(BankingTransaction::from) }
+
+    // Sum the narrow projection independently of loaded pages, preserving decimal precision.
+    fun observeAccountTotals(accountId: Long): Flow<List<CurrencyTotals>> =
+        dao.observeAccountAmounts(accountId).map { rows ->
+            rows.groupBy { it.currency.orEmpty().ifBlank { "Unknown" } }.map { (currency, amounts) ->
+                var debit = BigDecimal.ZERO
+                var credit = BigDecimal.ZERO
+                var reversal = BigDecimal.ZERO
+                var excluded = 0
+                for (row in amounts) {
+                    val value = row.amount?.toBigDecimalOrNull()
+                    if (value == null) {
+                        excluded++
+                        continue
+                    }
+                    when (row.direction) {
+                        "DEBIT" -> debit += value
+                        "CREDIT" -> credit += value
+                        "REVERSAL" -> reversal += value
+                    }
+                }
+                CurrencyTotals(currency, debit, credit, reversal, excluded)
+            }
+        }.flowOn(Dispatchers.Default)
 
     fun observeOverview(): Flow<BankingOverview> = combine(observeAccounts(), observeTransactions()) {
             accounts, transactions ->

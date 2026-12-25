@@ -171,5 +171,6 @@
     <string name="unassign_transaction">Move to unassigned</string>
     <string name="long_press_assign">Long-press a transaction to assign it to another account.</string>
     <string name="account_monthly_totals">This month: Debit ₹%1$s • Credit ₹%2$s</string>
+    <string name="account_history_error">Couldn’t load account transactions</string>
     <string name="account_total_summary">%1$s recorded: Debit %2$s • Credit %3$s</string>
 </resources>

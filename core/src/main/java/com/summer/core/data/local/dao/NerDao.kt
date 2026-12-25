@@ -1,5 +1,6 @@
 package com.summer.core.data.local.dao
 
+import androidx.paging.PagingSource
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -22,6 +23,8 @@ import com.summer.core.data.local.model.PendingNerSms
 import com.summer.core.ner.NerConstants
 import com.summer.core.ner.NerEntityTypes
 import kotlinx.coroutines.flow.Flow
+
+data class AccountAmount(val currency: String?, val direction: String?, val amount: String?)
 
 @Dao
 abstract class NerDao {
@@ -70,8 +73,35 @@ abstract class NerDao {
     @Query("SELECT * FROM bank_accounts WHERE merge_target_id IS NULL ORDER BY created_at")
     abstract fun observeBankAccounts(): Flow<List<BankAccountEntity>>
 
-    @Query("SELECT * FROM sms_transaction_account_links")
-    abstract fun observeAccountLinks(): Flow<List<SmsTransactionAccountLinkEntity>>
+    @Query("SELECT * FROM bank_accounts WHERE id = :accountId AND merge_target_id IS NULL")
+    abstract fun observeBankAccount(accountId: Long): Flow<BankAccountEntity?>
+
+    @Query(
+        "SELECT * FROM bank_account_balance_observations WHERE account_id = :accountId " +
+            "ORDER BY observed_at DESC, id DESC LIMIT 1"
+    )
+    abstract fun observeLatestBalance(accountId: Long): Flow<BankAccountBalanceObservationEntity?>
+
+    @Query(
+        "SELECT * FROM bank_accounts WHERE merge_target_id IS NULL AND EXISTS (SELECT 1 " +
+            TRANSACTION_FROM + " AND account_link.account_id = bank_accounts.id) ORDER BY created_at"
+    )
+    abstract fun observeAccountChoices(): Flow<List<BankAccountEntity>>
+
+    @Query(TRANSACTION_ROW_QUERY + ACCOUNT_FILTER + ACCOUNT_ORDER)
+    abstract fun accountTransactions(
+        accountId: Long,
+        includeSmsBody: Boolean = false,
+    ): PagingSource<Int, BankingTransactionRow>
+
+    @Query(
+        """
+        SELECT COALESCE(user_override.currency, fact.amount_currency) AS currency,
+               COALESCE(user_override.direction, UPPER(fact.direction)) AS direction,
+               COALESCE(user_override.amount, fact.amount) AS amount
+        """ + TRANSACTION_FROM + ACCOUNT_FILTER + ACCOUNT_ORDER
+    )
+    abstract fun observeAccountAmounts(accountId: Long): Flow<List<AccountAmount>>
 
     @Query("SELECT * FROM bank_account_balance_observations ORDER BY observed_at DESC")
     abstract fun observeBalanceObservations(): Flow<List<BankAccountBalanceObservationEntity>>
@@ -553,6 +583,19 @@ abstract class NerDao {
         private const val NOTIFICATION_ID_BASE = -2_000_000
         private const val NOTIFICATION_ID_RANGE = 1_000_000_000L
 
+        private const val TRANSACTION_FROM = """
+            FROM ner_runs run
+            INNER JOIN banking_transaction_facts fact ON fact.run_id = run.id
+            LEFT JOIN ner_run_metadata metadata ON metadata.run_id = run.id
+            INNER JOIN sms_messages sms ON sms.id = run.sms_id
+            INNER JOIN sender_addresses sender ON sender.id = sms.sender_address_id
+            LEFT JOIN banking_transaction_overrides user_override ON user_override.run_id = run.id
+            LEFT JOIN sms_transaction_account_links account_link ON account_link.extraction_id = run.id
+            WHERE run.status = 'COMPLETED' AND run.active = 1 AND sender.is_blocked = 0
+        """
+        private const val ACCOUNT_FILTER = " AND account_link.account_id = :accountId"
+        private const val ACCOUNT_ORDER = " ORDER BY sms.date DESC, run.id DESC"
+
         private const val TRANSACTION_ROW_QUERY = """
             SELECT run.id AS run_id, sms.id AS sms_id,
                    sms.sender_address_id AS sender_address_id,
@@ -577,14 +620,6 @@ abstract class NerDao {
                    user_override.category AS override_category,
                    user_override.payment_method AS override_payment_method,
                    user_override.review_state AS override_review_state
-            FROM ner_runs run
-            INNER JOIN banking_transaction_facts fact ON fact.run_id = run.id
-            LEFT JOIN ner_run_metadata metadata ON metadata.run_id = run.id
-            INNER JOIN sms_messages sms ON sms.id = run.sms_id
-            INNER JOIN sender_addresses sender ON sender.id = sms.sender_address_id
-            LEFT JOIN banking_transaction_overrides user_override ON user_override.run_id = run.id
-            LEFT JOIN sms_transaction_account_links account_link ON account_link.extraction_id = run.id
-            WHERE run.status = 'COMPLETED' AND run.active = 1 AND sender.is_blocked = 0
-        """
+        """ + TRANSACTION_FROM
     }
 }
