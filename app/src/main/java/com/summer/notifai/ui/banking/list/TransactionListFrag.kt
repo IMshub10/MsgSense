@@ -46,7 +46,7 @@ class TransactionListFrag : BaseFragment<FragTransactionListBinding>() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.uiState.collect { state ->
-                    adapter.submitList(state.transactions)
+                    adapter.submitList(state.transactions.toTransactionRows(requireContext()))
                     bindEmptyState(state)
                 }
             }

@@ -11,6 +11,7 @@ import com.summer.notifai.databinding.FragTransactionDetailBinding
 import com.summer.notifai.databinding.FragTransactionEditBinding
 import com.summer.notifai.databinding.FragTransactionListBinding
 import com.summer.notifai.ui.banking.list.TransactionAdapter
+import com.summer.notifai.ui.banking.list.TransactionRowMapper
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -74,7 +75,7 @@ class BankingScreenshotTest {
         val adapter = TransactionAdapter(onClick = {})
         binding.list.layoutManager = LinearLayoutManager(activity)
         binding.list.adapter = adapter
-        adapter.submitList(items)
+        adapter.submitList(items.map(TransactionRowMapper(activity)::map))
         binding.filters.check(selectedFilter)
         binding.empty.visibility = if (message == null) View.GONE else View.VISIBLE
         message?.let(binding.empty::setText)
