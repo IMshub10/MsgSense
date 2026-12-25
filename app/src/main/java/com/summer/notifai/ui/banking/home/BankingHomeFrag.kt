@@ -140,6 +140,7 @@ class BankingHomeFrag : BaseFragment<FragBankingHomeBinding>() {
     }
 
     private fun openAccount(account: com.summer.core.data.model.BankAccount) {
+        if (findNavController().currentDestination?.id != R.id.bankingHomeFrag) return
         findNavController().navigate(
             R.id.action_bankingHome_to_accountDetail,
             bundleOf("accountId" to account.id),

@@ -13,42 +13,68 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.fragment.findNavController
+import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.summer.core.util.BalanceRefreshMethod
-import com.summer.core.util.BankRegistry
+import com.google.android.material.snackbar.Snackbar
 import com.summer.core.data.model.BankAccount
 import com.summer.core.data.model.BankingTransaction
+import com.summer.core.data.model.CurrencyTotals
 import com.summer.core.ui.BaseFragment
+import com.summer.core.util.BalanceRefreshMethod
+import com.summer.core.util.BankRegistry
 import com.summer.notifai.R
 import com.summer.notifai.databinding.FragAccountDetailBinding
-import com.summer.notifai.ui.banking.list.TransactionAdapter
+import com.summer.notifai.databinding.ItemAccountHeaderBinding
+import com.summer.notifai.ui.banking.list.PagedTransactionAdapter
 import dagger.hilt.android.AndroidEntryPoint
-import java.math.BigDecimal
 import java.util.Date
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class AccountDetailFrag : BaseFragment<FragAccountDetailBinding>() {
     override val layoutResId = R.layout.frag_account_detail
     private val viewModel: AccountDetailViewModel by viewModels()
-    private val adapter = TransactionAdapter(::openTransaction, ::showAssignment)
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val header = AccountHeaderAdapter(::bind)
+        val transactions = PagedTransactionAdapter(::openTransaction, ::showAssignment)
         mBinding.transactions.layoutManager = LinearLayoutManager(requireContext())
-        mBinding.transactions.adapter = adapter
+        mBinding.transactions.adapter = ConcatAdapter(header, transactions)
         mBinding.back.setOnClickListener { findNavController().popBackStack() }
-        mBinding.rename.setOnClickListener { showRename() }
-        mBinding.merge.setOnClickListener { showMerge() }
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.account.collect { account -> account?.let(::bind) }
+                launch {
+                    combine(viewModel.account, viewModel.totals, ::Pair).collect { (account, totals) ->
+                        if (account != null) header.update(account, totals)
+                    }
+                }
+                launch { viewModel.transactions.collectLatest { transactions.submitData(it) } }
+                launch {
+                    transactions.loadStateFlow.collect { state ->
+                        if (state.hasError) {
+                            Snackbar.make(view, R.string.account_history_error, Snackbar.LENGTH_INDEFINITE)
+                                .setAction(R.string.retry) { transactions.retry() }.show()
+                        }
+                    }
+                }
             }
         }
     }
 
-    private fun bind(account: BankAccount) = with(mBinding) {
+    override fun onDestroyView() {
+        mBinding.transactions.adapter = null
+        super.onDestroyView()
+    }
+
+    private fun bind(
+        binding: ItemAccountHeaderBinding,
+        account: BankAccount,
+        amounts: List<CurrencyTotals>,
+    ) = with(binding) {
         name.text = account.name
         identity.text = listOfNotNull(account.instrumentType, account.maskedIdentifier).joinToString(" • ")
         balance.text = account.lastReportedBalance?.let { "${account.balanceCurrency.orEmpty()} $it" }
@@ -59,15 +85,9 @@ class AccountDetailFrag : BaseFragment<FragAccountDetailBinding>() {
             } else getString(R.string.last_reported_balance)
             "$prefix • ${DateFormat.getMediumDateFormat(requireContext()).format(Date(it))}"
         }.orEmpty()
-        adapter.submitList(account.transactions)
-        totals.text = account.transactions.groupBy { it.currency.ifBlank { "Unknown" } }
-            .map { (currency, transactions) ->
-                val debit = transactions.filter { it.direction == "DEBIT" }
-                    .mapNotNull { it.amount?.toBigDecimalOrNull() }.fold(BigDecimal.ZERO, BigDecimal::add)
-                val credit = transactions.filter { it.direction == "CREDIT" }
-                    .mapNotNull { it.amount?.toBigDecimalOrNull() }.fold(BigDecimal.ZERO, BigDecimal::add)
-                getString(R.string.account_total_summary, currency, debit, credit)
-            }.joinToString("\n")
+        totals.text = amounts.joinToString("\n") {
+            getString(R.string.account_total_summary, it.currency, it.debit, it.credit)
+        }
         hide.setText(if (account.isHidden) R.string.show_account else R.string.hide_account)
         hide.setOnClickListener { viewModel.setHidden(!account.isHidden) }
         val service = BankRegistry.actionableByKey(account.canonicalBank)
@@ -122,6 +142,7 @@ class AccountDetailFrag : BaseFragment<FragAccountDetailBinding>() {
     }
 
     private fun openTransaction(transaction: BankingTransaction) {
+        if (findNavController().currentDestination?.id != R.id.accountDetailFrag) return
         findNavController().navigate(
             R.id.action_accountDetail_to_transactionDetail,
             bundleOf("extractionId" to transaction.extractionId),
