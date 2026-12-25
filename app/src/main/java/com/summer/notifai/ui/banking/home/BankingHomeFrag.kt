@@ -17,6 +17,7 @@ import com.summer.core.ui.BaseFragment
 import com.summer.notifai.R
 import com.summer.notifai.databinding.FragBankingHomeBinding
 import com.summer.notifai.ui.banking.list.TransactionAdapter
+import com.summer.notifai.ui.banking.list.toTransactionRows
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 
@@ -71,10 +72,10 @@ class BankingHomeFrag : BaseFragment<FragBankingHomeBinding>() {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     viewModel.overview.collect { overview ->
-                        val visibleAccounts = overview.accounts.filterNot { it.isHidden }
-                        accountAdapter.submitList(overview.accounts)
-                        recentAdapter.submitList(overview.recentTransactions)
-                        dashboardAccountAdapter.submitList(visibleAccounts.take(3))
+                        val rows = overview.accounts.toAccountRows(requireContext())
+                        accountAdapter.submitList(rows)
+                        recentAdapter.submitList(overview.recentTransactions.toTransactionRows(requireContext()))
+                        dashboardAccountAdapter.submitList(rows.filterNot { it.isHidden }.take(3))
                         bindTotals(mBinding.dashboardTotals, overview.currentMonthTotals)
                         mBinding.cashFlow.submit(overview.sixMonthCashFlow)
                         mBinding.empty.visibility = if (overview.accounts.isEmpty()) View.VISIBLE else View.GONE
@@ -139,11 +140,11 @@ class BankingHomeFrag : BaseFragment<FragBankingHomeBinding>() {
         picker.show(parentFragmentManager, "banking_date_range")
     }
 
-    private fun openAccount(account: com.summer.core.data.model.BankAccount) {
+    private fun openAccount(accountId: Long) {
         if (findNavController().currentDestination?.id != R.id.bankingHomeFrag) return
         findNavController().navigate(
             R.id.action_bankingHome_to_accountDetail,
-            bundleOf("accountId" to account.id),
+            bundleOf("accountId" to accountId),
         )
     }
 }

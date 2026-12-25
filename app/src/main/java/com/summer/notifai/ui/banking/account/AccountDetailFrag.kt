@@ -13,6 +13,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.fragment.findNavController
+import androidx.paging.map
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -27,8 +28,11 @@ import com.summer.notifai.R
 import com.summer.notifai.databinding.FragAccountDetailBinding
 import com.summer.notifai.databinding.ItemAccountHeaderBinding
 import com.summer.notifai.ui.banking.list.PagedTransactionAdapter
+import com.summer.notifai.ui.banking.list.TransactionRowMapper
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -52,7 +56,12 @@ class AccountDetailFrag : BaseFragment<FragAccountDetailBinding>() {
                         if (account != null) header.update(account, totals)
                     }
                 }
-                launch { viewModel.transactions.collectLatest { transactions.submitData(it) } }
+                launch {
+                    viewModel.transactions.collectLatest { page ->
+                        val mapper = TransactionRowMapper(requireContext())
+                        transactions.submitData(page.map(Dispatchers.Default.asExecutor(), mapper::map))
+                    }
+                }
                 launch {
                     transactions.loadStateFlow.collect { state ->
                         if (state.hasError) {

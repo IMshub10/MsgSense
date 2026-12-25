@@ -13,8 +13,10 @@ import com.summer.notifai.databinding.FragAccountDetailBinding
 import com.summer.notifai.databinding.FragBankingHomeBinding
 import com.summer.notifai.ui.banking.account.AccountHeaderAdapter
 import com.summer.notifai.ui.banking.home.AccountAdapter
+import com.summer.notifai.ui.banking.home.AccountRowMapper
 import com.summer.notifai.ui.banking.list.PagedTransactionAdapter
 import com.summer.notifai.ui.banking.list.TransactionAdapter
+import com.summer.notifai.ui.banking.list.TransactionRowMapper
 import java.math.BigDecimal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -54,7 +56,7 @@ class AccountFirstBankingScreenshotTest {
         val adapter = TransactionAdapter(onClick = {})
         binding.recentList.layoutManager = LinearLayoutManager(activity)
         binding.recentList.adapter = adapter
-        adapter.submitList(account.transactions)
+        adapter.submitList(account.transactions.map(TransactionRowMapper(activity)::map))
         binding.cashFlow.submit(
             listOf(MonthlyCashFlow(1, "INR", BigDecimal("1000"), BigDecimal("2500")))
         )
@@ -71,7 +73,14 @@ class AccountFirstBankingScreenshotTest {
         val adapter = AccountAdapter {}
         binding.accountsList.layoutManager = LinearLayoutManager(activity)
         binding.accountsList.adapter = adapter
-        adapter.submitList(listOf(account, account.copy(id = 2, name = "Unassigned HDFC Bank", instrumentType = "UNASSIGNED", maskedIdentifier = null, lastReportedBalance = null)))
+        val unassigned = account.copy(
+            id = 2,
+            name = "Unassigned HDFC Bank",
+            instrumentType = "UNASSIGNED",
+            maskedIdentifier = null,
+            lastReportedBalance = null,
+        )
+        adapter.submitList(listOf(account, unassigned).map(AccountRowMapper(activity)::map))
         binding.empty.visibility = View.GONE
         binding.root.captureRoboImage()
     }
@@ -106,7 +115,7 @@ class AccountFirstBankingScreenshotTest {
         val adapter = TransactionAdapter(onClick = {})
         binding.transactions.layoutManager = LinearLayoutManager(activity)
         binding.transactions.adapter = ConcatAdapter(header, adapter)
-        adapter.submitList(account.transactions)
+        adapter.submitList(account.transactions.map(TransactionRowMapper(activity)::map))
         binding.root.captureRoboImage()
     }
 
@@ -121,7 +130,7 @@ class AccountFirstBankingScreenshotTest {
         val rows = List(1_000) { ScreenshotFixtures.expense.copy(extractionId = it.toLong()) }
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         try {
-            adapter.submitData(PagingData.from(rows))
+            adapter.submitData(PagingData.from(rows.map(TransactionRowMapper(activity)::map)))
         } finally {
             Dispatchers.resetMain()
         }
